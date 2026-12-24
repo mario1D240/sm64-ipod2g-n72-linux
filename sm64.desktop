@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mario 64
+Comment=Super Mario 64 (Native OpenGL ES 1.1)
+Exec=/usr/local/bin/sm64
+Categories=Game;
+X-N72-Icon=games
+X-N72-Color=#E52521

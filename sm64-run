@@ -1,0 +1,25 @@
+#!/bin/sh
+rc-service n72-ui stop 2>/dev/null || true
+sleep 0.5
+printf "\033[?25l\033[2J\033[H" > /dev/tty1 2>/dev/null || true
+dd if=/dev/zero of=/dev/fb0 bs=4096 count=150 2>/dev/null || true
+
+SDL_VIDEODRIVER=kmsdrm /root/Games/sm64_native &
+GAME_PID=$!
+
+# 監聽實體 Home 鍵 (type=1 EV_KEY, code=172 KEY_HOMEPAGE, val=1)
+(
+  while kill -0 $GAME_PID 2>/dev/null; do
+    set -- $(dd if=/dev/input/event4 bs=16 count=1 2>/dev/null | od -An -tu2 -w16)
+    if [ "$5" = "1" ] && [ "$6" = "172" ] && [ "$7" = "1" ]; then
+      kill -9 $GAME_PID 2>/dev/null
+      break
+    fi
+  done
+) &
+WATCH_PID=$!
+
+wait $GAME_PID 2>/dev/null
+kill $WATCH_PID 2>/dev/null || true
+printf "\033[?25h" > /dev/tty1 2>/dev/null || true
+rc-service n72-ui start 2>/dev/null || true

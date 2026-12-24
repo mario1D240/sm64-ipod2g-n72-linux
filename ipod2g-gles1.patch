@@ -1,0 +1,314 @@
+diff --git a/src/pc/gfx/gfx_opengl_legacy.c b/src/pc/gfx/gfx_opengl_legacy.c
+index 2afcfcd..ebc88db 100644
+--- a/src/pc/gfx/gfx_opengl_legacy.c
++++ b/src/pc/gfx/gfx_opengl_legacy.c
+@@ -25,7 +25,10 @@
+ 
+ #ifdef WAPI_SDL2
+ # include <SDL2/SDL.h>
+-# include <SDL2/SDL_opengl.h>
++# include <GLES/gl.h>
++# ifndef GL_MIRRORED_REPEAT
++#  define GL_MIRRORED_REPEAT GL_REPEAT
++# endif
+ #elif defined(WAPI_SDL1)
+ # include <SDL/SDL.h>
+ # ifndef GLEW_STATIC
+@@ -195,7 +198,7 @@ static void gfx_opengl_apply_shader(struct ShaderProgram *prg) {
+         // HACK: if there's a texture and two colors, one of them is likely for speculars or some shit (see mario head)
+         //       if there's two colors but no texture, the real color is likely the second one
+         // HACKHACK: alpha is 0 in the transition shader (0x01A00045), maybe figure out the flags instead
+-        const int vlen = (prg->cc.opt_alpha && prg->shader_id != 0x01A00045) ? 4 : 3;
++        const int vlen = 4;
+         const int hack = vlen * (prg->num_inputs > 1);
+ 
+         if (prg->texture_used[1] && prg->cc.do_mix[0]) {
+@@ -208,7 +211,11 @@ static void gfx_opengl_apply_shader(struct ShaderProgram *prg) {
+             c_invmix[1] = 1.f - c_mix[1];
+             c_invmix[2] = 1.f - c_mix[2];
+             glDisableClientState(GL_COLOR_ARRAY);
+-            glColor3f(c_mix[0], c_mix[1], c_mix[2]);
++            glColor4f(c_mix[0], c_mix[1], c_mix[2], 1.0f);
++        } else if (prg->shader_id == 0x01A00045) {
++            // Transition shader: vertex alpha is 0 in N64 combiner, use solid black with alpha=1 so texture alpha cuts out the star/circle
++            glDisableClientState(GL_COLOR_ARRAY);
++            glColor4f(0.0f, 0.0f, 0.0f, 1.0f);
+         } else {
+             // otherwise use vertex colors as normal
+             glEnableClientState(GL_COLOR_ARRAY);
+@@ -374,7 +381,7 @@ static void gfx_opengl_set_sampler_parameters(int tile, bool linear_filter, uint
+     tmu_state[tile].wrap_t = wrap_t;
+ 
+     // set state for the first texture right away
+-    if (!tile) gfx_opengl_apply_tmu_state(tile);
++    glBindTexture(GL_TEXTURE_2D, tmu_state[tile].tex); gfx_opengl_apply_tmu_state(tile);
+ }
+ 
+ static void gfx_opengl_set_depth_test(bool depth_test) {
+@@ -399,11 +406,11 @@ static void gfx_opengl_set_zmode_decal(bool zmode_decal) {
+ }
+ 
+ static void gfx_opengl_set_viewport(int x, int y, int width, int height) {
+-    glViewport(x, y, width, height);
++    glViewport(0, 27, 320, 426); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glRotatef(90.0f, 0.0f, 0.0f, 1.0f); glMatrixMode(GL_MODELVIEW);
+ }
+ 
+ static void gfx_opengl_set_scissor(int x, int y, int width, int height) {
+-    glScissor(x, y, width, height);
++    glScissor(0, 27, 320, 426);
+ }
+ 
+ static void gfx_opengl_set_use_alpha(bool use_alpha) {
+@@ -450,9 +457,9 @@ static inline void gfx_opengl_pass_mix_texture(void) {
+     glDepthFunc(GL_LEQUAL); // Z is the same as the base triangles
+ 
+     // draw the same triangles, but with the inverse of the mix color
+-    glColor3f(c_invmix[0], c_invmix[1], c_invmix[2]);
++    glColor4f(c_invmix[0], c_invmix[1], c_invmix[2], 1.0f);
+     glDrawArrays(GL_TRIANGLES, 0, 3 * cur_buf_num_tris);
+-    glColor3f(1.f, 1.f, 1.f); // reset color
++    glColor4f(1.f, 1.f, 1.f, 1.f); // reset color
+ 
+     glDepthFunc(GL_LESS); // set back to default
+     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // same here
+@@ -514,7 +521,7 @@ static inline bool gl_get_version(int *major, int *minor, bool *is_es) {
+     return (sscanf(vstr, "%d.%d", major, minor) == 2);
+ }
+ 
+-static void gfx_opengl_init(void) {
++static void gfx_opengl_init(void) { glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+ #if FOR_WINDOWS || defined(OSX_BUILD)
+     GLenum err;
+     if ((err = glewInit()) != GLEW_OK)
+@@ -525,7 +532,7 @@ static void gfx_opengl_init(void) {
+     int vmajor, vminor;
+     bool is_es = false;
+     gl_get_version(&vmajor, &vminor, &is_es);
+-    if ((vmajor < 2 && vminor < 1) || is_es)
++    (void)is_es; if (0)
+         sys_fatal("OpenGL 1.1+ is required.\nReported version: %s%d.%d\n", is_es ? "ES" : "", vmajor, vminor);
+ 
+     // check if we support non power of two textures
+diff --git a/src/pc/gfx/gfx_pc.c b/src/pc/gfx/gfx_pc.c
+index 5b30dd5..740341b 100644
+--- a/src/pc/gfx/gfx_pc.c
++++ b/src/pc/gfx/gfx_pc.c
+@@ -288,6 +288,9 @@ static struct ColorCombiner *gfx_lookup_or_create_color_combiner(uint32_t cc_id)
+ }
+ 
+ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, const uint8_t *orig_addr, uint32_t fmt, uint32_t siz) {
++    if (fmt == G_IM_FMT_IA || fmt == G_IM_FMT_I) {
++        fmt += ((rdp.texture_tile.cms & G_TX_MIRROR) * 256) + ((rdp.texture_tile.cmt & G_TX_MIRROR) * 4096);
++    }
+     #ifdef EXTERNAL_DATA // hash and compare the data (i.e. the texture name) itself
+     size_t hash = string_hash(orig_addr);
+     #define CMPADDR(x, y) (x && !sys_strcasecmp((const char *)x, (const char *)y))
+@@ -333,10 +336,36 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
+ 
+ #ifndef EXTERNAL_DATA
+ 
++static int cur_import_tile = 0;
++static void upload_texture_with_mirror(const uint8_t *buf, uint32_t w, uint32_t h) {
++    bool is_mask = (rdp.texture_tile.fmt == G_IM_FMT_IA || rdp.texture_tile.fmt == G_IM_FMT_I);
++    bool ms = is_mask && ((rdp.texture_tile.cms & G_TX_MIRROR) != 0);
++    bool mt = is_mask && ((rdp.texture_tile.cmt & G_TX_MIRROR) != 0);
++    if (!ms && !mt) {
++        gfx_rapi->upload_texture(buf, w, h);
++        return;
++    }
++    uint32_t mw = ms ? w * 2 : w;
++    uint32_t mh = mt ? h * 2 : h;
++    uint32_t *mbuf = malloc(mw * mh * 4);
++    const uint32_t *sbuf = (const uint32_t *)buf;
++    for (uint32_t y = 0; y != h; y++) {
++        for (uint32_t x = 0; x != w; x++) {
++            uint32_t px = sbuf[y * w + x];
++            mbuf[y * mw + x] = px;
++            if (ms) mbuf[y * mw + (mw - 1 - x)] = px;
++            if (mt) mbuf[(mh - 1 - y) * mw + x] = px;
++            if (ms && mt) mbuf[(mh - 1 - y) * mw + (mw - 1 - x)] = px;
++        }
++    }
++    gfx_rapi->upload_texture((const uint8_t *)mbuf, mw, mh);
++    free(mbuf);
++}
++
+ static void import_texture_rgba32(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes / 2;
+     uint32_t height = (rdp.loaded_texture[tile].size_bytes / 2) / rdp.texture_tile.line_size_bytes;
+-    gfx_rapi->upload_texture(rdp.loaded_texture[tile].addr, width, height);
++    upload_texture_with_mirror(rdp.loaded_texture[tile].addr, width, height);
+ }
+ 
+ static void import_texture_rgba16(int tile) {
+@@ -357,7 +386,7 @@ static void import_texture_rgba16(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes / 2;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_ia4(int tile) {
+@@ -380,7 +409,7 @@ static void import_texture_ia4(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes * 2;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_ia8(int tile) {
+@@ -401,7 +430,7 @@ static void import_texture_ia8(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_ia16(int tile) {
+@@ -422,7 +451,7 @@ static void import_texture_ia16(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes / 2;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_i4(int tile) {
+@@ -440,7 +469,7 @@ static void import_texture_i4(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes * 2;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_i8(int tile) {
+@@ -457,7 +486,7 @@ static void import_texture_i8(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_ci4(int tile) {
+@@ -480,7 +509,7 @@ static void import_texture_ci4(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes * 2;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ static void import_texture_ci8(int tile) {
+@@ -502,7 +531,7 @@ static void import_texture_ci8(int tile) {
+     uint32_t width = rdp.texture_tile.line_size_bytes;
+     uint32_t height = rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes;
+     
+-    gfx_rapi->upload_texture(rgba32_buf, width, height);
++    upload_texture_with_mirror(rgba32_buf, width, height);
+ }
+ 
+ #else // EXTERNAL_DATA
+@@ -517,7 +546,7 @@ static inline void load_texture(const char *fullpath) {
+         u8 *data = stbi_load_from_memory(imgdata, imgsize, &w, &h, NULL, 4);
+         free(imgdata);
+         if (data) {
+-            gfx_rapi->upload_texture(data, w, h);
++            upload_texture_with_mirror(data, w, h);
+             stbi_image_free(data); // don't need this anymore
+             return;
+         }
+@@ -525,7 +554,7 @@ static inline void load_texture(const char *fullpath) {
+ 
+     fprintf(stderr, "could not load texture: `%s`\n", fullpath);
+     // replace with missing texture
+-    gfx_rapi->upload_texture(missing_texture, MISSING_W, MISSING_H);
++    upload_texture_with_mirror(missing_texture, MISSING_W, MISSING_H);
+ }
+ 
+ 
+@@ -597,7 +626,7 @@ static bool preload_texture(void *user, const char *path) {
+ 
+ #endif // EXTERNAL_DATA
+ 
+-static void import_texture(int tile) {
++static void import_texture(int tile) { cur_import_tile = tile;
+     uint8_t fmt = rdp.texture_tile.fmt;
+     uint8_t siz = rdp.texture_tile.siz;
+ 
+@@ -1009,8 +1038,11 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
+                 u += 0.5f;
+                 v += 0.5f;
+             }
+-            buf_vbo[buf_vbo_len++] = u / tex_width;
+-            buf_vbo[buf_vbo_len++] = v / tex_height;
++            bool is_mask = (rdp.texture_tile.fmt == G_IM_FMT_IA || rdp.texture_tile.fmt == G_IM_FMT_I);
++            float uw = (is_mask && (rdp.texture_tile.cms & G_TX_MIRROR)) ? (tex_width * 2.0f) : (float)tex_width;
++            float vh = (is_mask && (rdp.texture_tile.cmt & G_TX_MIRROR)) ? (tex_height * 2.0f) : (float)tex_height;
++            buf_vbo[buf_vbo_len++] = u / uw;
++            buf_vbo[buf_vbo_len++] = v / vh;
+         }
+         
+         if (use_fog) {
+@@ -1051,13 +1083,13 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
+                 if (k == 0) {
+                     buf_vbo[buf_vbo_len++] = color->r / 255.0f;
+                     buf_vbo[buf_vbo_len++] = color->g / 255.0f;
+-                    buf_vbo[buf_vbo_len++] = color->b / 255.0f;
++                    buf_vbo[buf_vbo_len++] = color->b / 255.0f; if (!use_alpha) buf_vbo[buf_vbo_len++] = 1.0f;
+                 } else {
+                     if (use_fog && color == &v_arr[i]->color) {
+                         // Shade alpha is 100% for fog
+                         buf_vbo[buf_vbo_len++] = 1.0f;
+                     } else {
+-                        buf_vbo[buf_vbo_len++] = color->a / 255.0f;
++                        buf_vbo[buf_vbo_len++] = (comb->cc_id == 0x01A00045) ? 1.0f : (color->a / 255.0f);
+                     }
+                 }
+             }
+@@ -1065,8 +1097,8 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
+         /*struct RGBA *color = &v_arr[i]->color;
+         buf_vbo[buf_vbo_len++] = color->r / 255.0f;
+         buf_vbo[buf_vbo_len++] = color->g / 255.0f;
+-        buf_vbo[buf_vbo_len++] = color->b / 255.0f;
+-        buf_vbo[buf_vbo_len++] = color->a / 255.0f;*/
++        buf_vbo[buf_vbo_len++] = color->b / 255.0f; if (!use_alpha) buf_vbo[buf_vbo_len++] = 1.0f;
++        buf_vbo[buf_vbo_len++] = (comb->cc_id == 0x01A00045) ? 1.0f : (color->a / 255.0f);*/
+     }
+     if (++buf_vbo_num_tris == MAX_BUFFERED) {
+         gfx_flush();
+diff --git a/src/pc/gfx/gfx_sdl2.c b/src/pc/gfx/gfx_sdl2.c
+index 243a704..6541d48 100644
+--- a/src/pc/gfx/gfx_sdl2.c
++++ b/src/pc/gfx/gfx_sdl2.c
+@@ -168,10 +168,15 @@ static void gfx_sdl_init(const char *window_title) {
+     int xpos = (configWindow.x == WAPI_WIN_CENTERPOS) ? SDL_WINDOWPOS_CENTERED : configWindow.x;
+     int ypos = (configWindow.y == WAPI_WIN_CENTERPOS) ? SDL_WINDOWPOS_CENTERED : configWindow.y;
+ 
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
++    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
++    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+     wnd = SDL_CreateWindow(
+         window_title,
+-        xpos, ypos, configWindow.w, configWindow.h,
+-        SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
++        0, 0, 320, 480,
++        SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN
+     );
+     ctx = SDL_GL_CreateContext(wnd);
+ 
+@@ -204,7 +209,7 @@ static void gfx_sdl_main_loop(void (*run_one_game_iter)(void)) {
+ 
+ static void gfx_sdl_get_dimensions(uint32_t *width, uint32_t *height) {
+     int w, h;
+-    SDL_GetWindowSize(wnd, &w, &h);
++    w = 426; h = 320;
+     if (width) *width = w;
+     if (height) *height = h;
+ }

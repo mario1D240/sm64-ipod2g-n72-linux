@@ -1,0 +1,2 @@
+#!/bin/sh
+setsid /usr/local/bin/sm64-run >/tmp/sm64.log 2>&1 </dev/null &
