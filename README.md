@@ -2,6 +2,8 @@
 
 A native ARMv6 hardware-accelerated port of **Super Mario 64 (`sm64ex`)** running directly on **OpenGL ES 1.1 (`libGLESv1_CM.so`)** without any `gl4es` translation wrapper overhead, tailored for the **2008 iPod touch 2nd Generation (`n72`)** running **`n72-linux` (Alpine Linux armhf)**.
 
+> **Legal Note:** This repository contains **only open-source code patches, launcher scripts, and documentation**. No copyrighted Nintendo 64 ROM data or precompiled game binaries are included. You must supply your own legally dumped `baserom.us.z64` to compile the game.
+
 ---
 
 ## Target Hardware & Software Environment
@@ -11,7 +13,7 @@ A native ARMv6 hardware-accelerated port of **Super Mario 64 (`sm64ex`)** runnin
 * **GPU:** PowerVR MBX Lite (Fixed-function **OpenGL ES 1.1** via `n72-gles` / KMSDRM)
 * **RAM:** 128 MB LPDDR
 * **OS:** `n72-linux` (Alpine Linux `armhf` with `n72-ui` touch launcher)
-* **Controller:** Bluetooth Gamepad (tested with **PG-9028**) + Physical Home Button exit (`KEY_HOMEPAGE = 172`)
+* **Controls:** Bluetooth Gamepad (tested with **PG-9028**) + Physical Home Button exit (`KEY_HOMEPAGE = 172`) — see [CONTROLS.md](CONTROLS.md)
 
 ---
 
@@ -37,17 +39,42 @@ A native ARMv6 hardware-accelerated port of **Super Mario 64 (`sm64ex`)** runnin
 
 ## Repository Contents
 
-* `sm64_native` — Precompiled ARMv6 VFPv2 binary linked against native `libGLESv1_CM.so` & `libSDL2`.
-* `ipod2g-gles1.patch` — Complete `git diff` against `sm64ex` (`nightly` / `us` version).
+* `ipod2g-gles1.patch` — Complete `git diff` against `sm64ex` (`nightly` / `us` version) for native OpenGL ES 1.1.
 * `sm64` & `sm64-run` — Detached DRM/KMS launcher scripts with framebuffer clearing and Home-button exit listener.
 * `sm64.desktop` — `n72-ui` home screen launcher entry.
 * `install.sh` — One-step installer script for `n72-linux`.
+* `CONTROLS.md` — Bluetooth gamepad mapping & remapping guide.
 
 ---
 
-## Quick Installation on iPod touch 2G (`n72-linux`)
+## Step 1: Building from Source (Alpine Linux `armhf` Chroot)
 
-1. Copy all files in this repository to a folder on your iPod touch (e.g., `/root/sm64-install` via `scp` or SSH).
+Because the iPod touch 2G has 128 MB of RAM, cross-compiling inside an **Alpine Linux `armhf` chroot** (e.g., on x86_64 Linux or WSL2 with `qemu-arm-static`) is recommended:
+
+1. Install build dependencies inside your Alpine `armhf` chroot:
+   ```sh
+   apk add build-base git python3 sdl2-dev mesa-dev
+   ```
+2. Clone `sm64ex` (`nightly` branch), place your legally dumped `baserom.us.z64` in the root folder, and apply `ipod2g-gles1.patch`:
+   ```sh
+   git clone --recursive https://github.com -b nightly
+   cd sm64ex
+   cp /path/to/baserom.us.z64 .
+   git apply /path/to/ipod2g-gles1.patch
+   ```
+3. Compile for ARMv6zk + VFPv2 linked directly against native OpenGL ES 1.1 (`-lGLESv1_CM`):
+   ```sh
+   make -j$(nproc) VERSION=us RENDER_API=GL_LEGACY BETTERCAMERA=1 NODRAWINGDISTANCE=0 \
+     OPT_FLAGS="-O2 -march=armv6zk -mfpu=vfp -mfloat-abi=hard" \
+     LDFLAGS="-lGLESv1_CM -lSDL2 -lm -lpthread -ldl"
+   ```
+4. Rename the compiled binary (`build/us_pc/sm64.us.f3dex2e`) to **`sm64_native`**.
+
+---
+
+## Step 2: Installing on iPod touch 2G (`n72-linux`)
+
+1. Copy your compiled `sm64_native` binary along with `install.sh`, `sm64`, `sm64-run`, and `sm64.desktop` into a folder on your iPod touch (e.g., `/root/sm64-install` via `scp` or SSH).
 2. Run the installer via SSH:
    ```sh
    cd /root/sm64-install
@@ -59,33 +86,16 @@ A native ARMv6 hardware-accelerated port of **Super Mario 64 (`sm64ex`)** runnin
 
 ---
 
-## Recommended Configuration (`sm64config.txt`)
+## Step 3: Recommended Configuration (`sm64config.txt`)
 
-For maximum framerate and crisp textures on PowerVR MBX Lite, ensure `/root/.local/share/sm64ex/sm64config.txt` includes:
+For maximum framerate and crisp textures on PowerVR MBX Lite, run the game once to generate `/root/.local/share/sm64ex/sm64config.txt`, then set:
 ```text
 vsync false
 texture_filtering 0
 bettercam_enable false
 ```
 
----
-
-## Building from Source (Alpine Linux `armhf` Chroot)
-
-If you wish to rebuild `sm64_native` yourself using `ipod2g-gles1.patch`:
-
-1. Clone `sm64ex` inside an Alpine Linux `armhf` chroot (with `gcc`, `make`, `python3`, `sdl2-dev`, and `mesa-dev` / `n72-gles` headers installed) and place your legally dumped `baserom.us.z64` in the root directory.
-2. Apply the patch:
-   ```sh
-   git apply ipod2g-gles1.patch
-   ```
-3. Compile for ARMv6zk + VFPv2 with native OpenGL ES 1.1:
-   ```sh
-   make -j\$(nproc) VERSION=us RENDER_API=GL_LEGACY BETTERCAMERA=1 NODRAWINGDISTANCE=0 \
-     OPT_FLAGS="-O2 -march=armv6zk -mfpu=vfp -mfloat-abi=hard" \
-     LDFLAGS="-lGLESv1_CM -lSDL2 -lm -lpthread -ldl"
-   ```
-4. The compiled binary will be output to `build/us_pc/sm64.us.f3dex2e`.
+See [CONTROLS.md](CONTROLS.md) for Bluetooth gamepad button mappings and remapping instructions.
 
 ---
 
