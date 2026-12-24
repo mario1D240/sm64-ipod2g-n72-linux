@@ -6,6 +6,14 @@ A native ARMv6 hardware-accelerated port of **Super Mario 64 (`sm64ex`)** runnin
 
 ---
 
+## Gameplay Demo Video
+
+[![Sm64 Native iPod touch 2 Linux Port](https://youtube.com)](https://youtu.be/WKOuKXFQeOw)
+
+> Watch on YouTube: **[Sm64 Native iPod touch 2 Linux Port](https://youtu.be/WKOuKXFQeOw)**
+
+---
+
 ## Target Hardware & Software Environment
 
 * **Device:** Apple iPod touch 2G (`n72`)
